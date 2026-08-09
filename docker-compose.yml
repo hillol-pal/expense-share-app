@@ -1,0 +1,57 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: expense-share-db
+    environment:
+      POSTGRES_USER: expense
+      POSTGRES_PASSWORD: expense
+      POSTGRES_DB: expense_share
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Apply schema on first boot (scaffold). Prefer golang-migrate for prod.
+      - ./migrations/000001_init.up.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U expense -d expense_share"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: expense-share-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HTTP_ADDR: ":8080"
+      DATABASE_URL: "postgres://expense:expense@postgres:5432/expense_share?sslmode=disable"
+      LOG_LEVEL: info
+      AUTH_ENABLED: "false"
+      # Reserved for Keycloak (P3)
+      KEYCLOAK_JWKS_URL: ""
+      KEYCLOAK_ISSUER: ""
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  # --- Future services (commented) ---
+  # keycloak:
+  #   image: quay.io/keycloak/keycloak:25.0
+  #   command: start-dev
+  #   environment:
+  #     KEYCLOAK_ADMIN: admin
+  #     KEYCLOAK_ADMIN_PASSWORD: admin
+  #   ports:
+  #     - "8081:8080"
+  #
+  # agent:
+  #   build: ./deployments/agent  # ADK worker (P4)
+  #   environment:
+  #     API_BASE_URL: http://api:8080
+
+volumes:
+  postgres_data:
